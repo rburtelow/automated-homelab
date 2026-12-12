@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: diaper-rally-ingress
+  namespace: diaper-rally
+  annotations:
+    tailscale.com/hostname: diaper-rally
+    # Tailnet-only until you add this. Guests RSVP from outside the tailnet, so to go public
+    # uncomment it (needs Funnel enabled for this node in the tailnet ACL):
+    # tailscale.com/funnel: "true"
+spec:
+  ingressClassName: tailscale
+  rules:
+    - host: diaper-rally
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: diaper-rally-web
+                port:
+                  number: 3000
+  tls:
+    - secretName: "diaper-rally-ingress"
+      hosts:
+        - diaper-rally

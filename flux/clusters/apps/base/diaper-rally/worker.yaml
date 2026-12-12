@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: diaper-rally-worker
+  namespace: diaper-rally
+  labels:
+    app.kubernetes.io/name: diaper-rally-worker
+spec:
+  replicas: 1
+  # The old worker finishes its running jobs (30 s graceful stop) before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: diaper-rally-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: diaper-rally-worker
+    spec:
+      terminationGracePeriodSeconds: 45
+      imagePullSecrets:
+        - name: harbor-pull-secret
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      # Migrations run here, not in a Job: Flux can't re-apply an immutable Job, and the
+      # worker is a single replica so migrations never race. The web pod can briefly run
+      # new code against the old schema during a release that changes it.
+      initContainers:
+        - name: migrate
+          image: harbor.drongo-bangus.ts.net/diaper-rally/worker
+          args: ["node_modules/drizzle-kit/bin.cjs", "migrate"]
+          envFrom:
+            - configMapRef: { name: diaper-rally-config }
+            - secretRef: { name: diaper-rally-secrets }
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: diaper-rally-postgres-app, key: uri }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: worker
+          image: harbor.drongo-bangus.ts.net/diaper-rally/worker
+          envFrom:
+            - configMapRef: { name: diaper-rally-config }
+            - secretRef: { name: diaper-rally-secrets }
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: diaper-rally-postgres-app, key: uri }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }

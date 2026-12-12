@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: diaper-rally-config
+  namespace: diaper-rally
+data:
+  APP_URL: https://diaper-rally.drongo-bangus.ts.net
+  # In-cluster Mailpit (nothing leaves the cluster). For real mail: EMAIL_TRANSPORT=resend,
+  # add RESEND_API_KEY to secret.yaml and set EMAIL_FROM to a verified sender.
+  EMAIL_TRANSPORT: smtp
+  SMTP_HOST: mailpit-tailscale.mailpit.svc.cluster.local
+  SMTP_PORT: "25"
+  EMAIL_FROM: "Diaper Rally <party@diaper-rally.drongo-bangus.ts.net>"
+  FEATURE_SMS: "false"
+  FEATURE_PUSH: "false"
+  PUSH_TRANSPORT: log
+  FEATURE_PAYMENTS: "false"
+  FEATURE_COVER_UPLOAD: "false"
+  LOG_LEVEL: info
