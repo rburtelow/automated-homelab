@@ -78,7 +78,9 @@ spec:
 
     metrics:
       enabled: true
+      # The chart hard-codes `release: harbor` on the ServiceMonitor, so a
+      # `release` entry in additionalLabels would be a duplicate key. Prometheus
+      # must select ServiceMonitors without the release label
+      # (serviceMonitorSelectorNilUsesHelmValues: false) to pick this up.
       serviceMonitor:
         enabled: true
-        additionalLabels:
-          release: kube-prometheus-stack
