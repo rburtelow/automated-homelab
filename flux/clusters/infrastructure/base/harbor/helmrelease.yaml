@@ -1,0 +1,84 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: harbor
+  namespace: harbor
+spec:
+  interval: 10m0s
+  timeout: 15m0s
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  chart:
+    spec:
+      chart: harbor
+      version: "1.20.0"
+      sourceRef:
+        kind: HelmRepository
+        name: harbor
+        namespace: harbor
+      interval: 10m0s
+  values:
+    # Tailscale terminates TLS at the ingress proxy, so Harbor itself serves
+    # plain HTTP on a ClusterIP service (named "harbor", port 80) and we supply
+    # our own Ingress (ingress.yaml) instead of the chart's.
+    expose:
+      type: clusterIP
+      tls:
+        enabled: false
+      clusterIP:
+        name: harbor
+    # Must match the Tailscale URL: Harbor embeds it in token-auth realms, so a
+    # wrong value breaks `docker login` / `docker push`.
+    externalURL: https://harbor.drongo-bangus.ts.net
+
+    existingSecretAdminPassword: harbor-secret
+    existingSecretAdminPasswordKey: HARBOR_ADMIN_PASSWORD
+    existingSecretSecretKey: harbor-secret
+
+    persistence:
+      enabled: true
+      # Keep volumes if the release is ever uninstalled.
+      resourcePolicy: keep
+      persistentVolumeClaim:
+        registry:
+          storageClass: longhorn
+          accessMode: ReadWriteOnce
+          size: 50Gi
+        jobservice:
+          jobLog:
+            storageClass: longhorn
+            accessMode: ReadWriteOnce
+            size: 5Gi
+        redis:
+          storageClass: longhorn
+          accessMode: ReadWriteOnce
+          size: 2Gi
+        trivy:
+          storageClass: longhorn
+          accessMode: ReadWriteOnce
+          size: 5Gi
+
+    # External PostgreSQL provided by the harbor-postgres CloudNativePG cluster.
+    database:
+      type: external
+      external:
+        host: harbor-postgres-rw
+        port: "5432"
+        username: harbor
+        coreDatabase: harbor
+        existingSecret: harbor-postgres-app
+        sslmode: require
+
+    trivy:
+      enabled: true
+
+    metrics:
+      enabled: true
+      serviceMonitor:
+        enabled: true
+        additionalLabels:
+          release: kube-prometheus-stack

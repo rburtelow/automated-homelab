@@ -1,0 +1,18 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: harbor-postgres
+  namespace: harbor
+spec:
+  instances: 1
+
+  storage:
+    size: 10Gi
+
+  # CloudNativePG generates the credentials and stores them in the
+  # harbor-postgres-app secret, which the Harbor HelmRelease consumes via
+  # database.external.existingSecret (key: password).
+  bootstrap:
+    initdb:
+      database: harbor
+      owner: harbor

@@ -18,6 +18,15 @@
 # the node, deletes the pods that are structurally un-evictable, waits for
 # Longhorn to release the node, and only then calls talosctl upgrade.
 #
+# 3. Longhorn's default node-drain-policy (block-if-contains-last-replica) keeps
+#    every instance-manager PDB at 0 allowed disruptions on a cordoned node while
+#    the volumes it serves still have replicas running there ("removing PDB is
+#    blocked: replica ... has no pdb on another node"), even when each volume has
+#    3 healthy replicas. The eviction then fails with "rate limiter would exceed
+#    context deadline". So for the duration of this script we set the policy to
+#    always-allow (restored on exit, even on failure) and compensate by refusing
+#    to touch the next node until every attached volume is healthy again.
+#
 # Control planes are done first, one at a time, with an API-health gate between
 # them -- back-to-back control plane reboots are what produced the
 # "connection reset by peer" and "client rate limiter ... would exceed context
@@ -34,7 +43,7 @@
 set -euo pipefail
 
 # qemu, scsi, linux-tools
-IMAGE="${IMAGE:-factory.talos.dev/nocloud-installer/88d1f7a5c4f1d3aba7df787c448c1d3d008ed29cfb34af53fa0df4336a56040b:v1.14.4}"
+IMAGE="${IMAGE:-factory.talos.dev/nocloud-installer/88d1f7a5c4f1d3aba7df787c448c1d3d008ed29cfb34af53fa0df4336a56040b:v1.14.7}"
 TALOSCONFIG_PATH="${TALOSCONFIG:-$HOME/.talos/config}"
 DRAIN_TIMEOUT="${DRAIN_TIMEOUT:-15m}"
 TARGET_VERSION="${IMAGE##*:}"
@@ -48,7 +57,7 @@ while [[ $# -gt 0 ]]; do
         --dry-run)        DRY_RUN=1; shift ;;
         --evict-replicas) EVICT_REPLICAS=1; shift ;;
         -n|--node)        NODE_FILTER="$2"; shift 2 ;;
-        -h|--help)        sed -n '2,33p' "$0"; exit 0 ;;
+        -h|--help)        sed -n '2,/^set -/p' "$0" | sed '$d'; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 1 ;;
     esac
 done
@@ -79,8 +88,56 @@ wait_for_cluster() {
 }
 
 # ---------------------------------------------------------------------------
+# Longhorn node-drain-policy: relax for the run, always restore.
+# ---------------------------------------------------------------------------
+LH_POLICY_ORIG=""
+lh_set_policy() {
+    kubectl patch settings.longhorn.io node-drain-policy -n longhorn-system \
+        --type merge -p "{\"value\":\"$1\"}" >/dev/null
+}
+lh_restore_policy() {
+    [[ -n "$LH_POLICY_ORIG" ]] || return 0
+    info "restoring Longhorn node-drain-policy to $LH_POLICY_ORIG"
+    lh_set_policy "$LH_POLICY_ORIG" || warn "could not restore node-drain-policy; set it to '$LH_POLICY_ORIG' manually"
+    LH_POLICY_ORIG=""
+}
+lh_relax_policy() {
+    local cur
+    cur=$(kubectl get settings.longhorn.io node-drain-policy -n longhorn-system \
+          -o jsonpath='{.value}' 2>/dev/null || true)
+    [[ -n "$cur" && "$cur" != "always-allow" ]] || return 0
+    info "Longhorn node-drain-policy: $cur -> always-allow (restored on exit)"
+    if (( DRY_RUN )); then info "[dry-run] (not changed)"; return 0; fi
+    lh_set_policy always-allow
+    LH_POLICY_ORIG="$cur"
+}
+
+# ---------------------------------------------------------------------------
+# Block until every attached Longhorn volume is healthy (all replicas rebuilt).
+# With drain protection off, this is what stops us taking a second replica.
+# ---------------------------------------------------------------------------
+wait_for_longhorn_healthy() {
+    kubectl get crd volumes.longhorn.io >/dev/null 2>&1 || return 0
+    (( DRY_RUN )) && return 0
+    local deadline=$((SECONDS + 1800)) bad
+    info "waiting for attached Longhorn volumes to be healthy..."
+    while (( SECONDS < deadline )); do
+        bad=$(kubectl get volumes.longhorn.io -n longhorn-system -o json 2>/dev/null \
+              | jq -r '[.items[] | select(.status.state=="attached")
+                        | select(.status.robustness!="healthy")] | length' 2>/dev/null || echo "?")
+        [[ "$bad" == "0" ]] && { info "all attached volumes healthy"; return 0; }
+        info "  $bad attached volume(s) not healthy yet (rebuilding?)..."
+        sleep 20
+    done
+    warn "Longhorn volumes not healthy after 30m -- refusing to continue"
+    return 1
+}
+
+# ---------------------------------------------------------------------------
 # Delete pods on $1 that are covered by a PDB allowing 0 disruptions. These can
-# never be evicted, so the drain would spin until it times out. Longhorn's own
+# never be evicted, so the drain would spin until it times out. This includes
+# Longhorn's single-replica csi-attacher / csi-provisioner (minAvailable:1 with
+# one pod); the cordoned node guarantees they reschedule elsewhere. Longhorn's
 # instance-manager PDBs are skipped -- they clear on their own once the volumes
 # these pods hold open get detached.
 # ---------------------------------------------------------------------------
@@ -89,7 +146,6 @@ delete_unevictable_pods() {
 
     while IFS=$'\t' read -r ns selector; do
         [[ -z "$ns" ]] && continue
-        [[ "$ns" == "longhorn-system" ]] && continue
         pods=$(kubectl get pods -n "$ns" -l "$selector" \
                  --field-selector "spec.nodeName=$node" \
                  -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)
@@ -103,6 +159,7 @@ delete_unevictable_pods() {
         .items[]
         | select(.status.disruptionsAllowed == 0)
         | select(.spec.selector.matchLabels != null)
+        | select(.metadata.name | startswith("instance-manager") | not)
         | [ .metadata.namespace,
             (.spec.selector.matchLabels | to_entries
              | map("\(.key)=\(.value)") | join(",")) ]
@@ -164,7 +221,7 @@ longhorn_release_node() {
     (( DRY_RUN )) && { info "(skipped in dry run)"; return 0; }
     deadline=$((SECONDS + 180))
     while (( SECONDS < deadline )); do
-        local blocked engines
+        local blocked replicas
         # The instance-manager PDB carries no labels of its own -- the node name
         # only appears inside its selector, so match on that.
         blocked=$(kubectl get pdb -n longhorn-system -o json 2>/dev/null \
@@ -172,13 +229,13 @@ longhorn_release_node() {
                       | select(.spec.selector.matchLabels["longhorn.io/node"] == $n)
                       | select(.status.disruptionsAllowed == 0)] | length')
         [[ "$blocked" == "0" ]] && { info "instance-manager is evictable"; return 0; }
-        engines=$(kubectl get engines.longhorn.io -n longhorn-system -o json \
-                  | jq -r --arg n "$node" '[.items[] | select(.spec.nodeID==$n)] | length')
-        info "  instance-manager still pinned ($engines engine(s) attached)..."
+        replicas=$(kubectl get replicas.longhorn.io -n longhorn-system -o json \
+                   | jq -r --arg n "$node" '[.items[] | select(.spec.nodeID==$n and .status.currentState=="running")] | length')
+        info "  instance-manager still pinned ($replicas running replica(s) on node)..."
         sleep 15
     done
 
-    info "instance-manager still holds engines; letting the drain evict them"
+    info "instance-manager PDB still present; letting the drain evict it"
     return 0
 }
 
@@ -197,6 +254,7 @@ upgrade_node() {
     log "$name ($ip, $role)"
 
     if [[ "$role" == "worker" ]]; then
+        wait_for_longhorn_healthy || return 1
         info "cordoning"
         run kubectl cordon "$name"
         delete_unevictable_pods "$name"
@@ -231,12 +289,17 @@ upgrade_node() {
     fi
 
     wait_for_cluster || return 1
+    [[ "$role" == "worker" ]] && { wait_for_longhorn_healthy || return 1; }
+    return 0
 }
 
 # ---------------------------------------------------------------------------
 log "target: $TARGET_VERSION"
 info "image: $IMAGE"
 (( DRY_RUN )) && warn "dry run -- nothing will be changed"
+
+trap lh_restore_policy EXIT
+lh_relax_policy
 
 nodes=$(kubectl get nodes -o json | jq -r '
     .items[]
