@@ -13,6 +13,6 @@ resources:
 images:
 - name: harbor.drongo-bangus.ts.net/diaper-rally/web
   newName: harbor.drongo-bangus.ts.net/diaper-rally/web
-  newTag: baa8fbd
+  newTag: d4f86f2
 - name: harbor.drongo-bangus.ts.net/diaper-rally/worker
   newTag: 7a5430a
