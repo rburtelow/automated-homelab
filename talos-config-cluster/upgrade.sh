@@ -32,6 +32,11 @@
 # "connection reset by peer" and "client rate limiter ... would exceed context
 # deadline" errors in the old script's worker phase.
 #
+# `talosctl upgrade` can hang on its progress watcher after the node is already
+# back (seen on worker-04). The script watches the node itself and moves on once
+# it is on the target version and schematic; UPGRADE_TIMEOUT (default 2400 s)
+# caps one node.
+#
 # Usage:
 #   ./upgrade.sh                  # upgrade every node not already on target
 #   ./upgrade.sh --dry-run        # show the plan, change nothing
@@ -42,11 +47,14 @@
 
 set -euo pipefail
 
-# qemu, scsi, linux-tools
-IMAGE="${IMAGE:-factory.talos.dev/nocloud-installer/88d1f7a5c4f1d3aba7df787c448c1d3d008ed29cfb34af53fa0df4336a56040b:v1.14.7}"
+# qemu, scsi, linux-tools, tailscale
+IMAGE="${IMAGE:-factory.talos.dev/nocloud-installer/1fe23d8a3706efa107317aa6e142001545a0997531b5a58f6383e8c2bb4dabdc:v1.14.8}"
 TALOSCONFIG_PATH="${TALOSCONFIG:-$HOME/.talos/config}"
 DRAIN_TIMEOUT="${DRAIN_TIMEOUT:-15m}"
+# Hard cap on one `talosctl upgrade` (drain + install + reboot), in seconds.
+UPGRADE_TIMEOUT="${UPGRADE_TIMEOUT:-2400}"
 TARGET_VERSION="${IMAGE##*:}"
+TARGET_SCHEMATIC="$(basename "${IMAGE%:*}")"
 
 DRY_RUN=0
 EVICT_REPLICAS=0
@@ -68,6 +76,67 @@ warn() { printf '\033[1;33m    ! %s\033[0m\n' "$*"; }
 run()  { if (( DRY_RUN )); then printf '\033[2m    [dry-run] %s\033[0m\n' "$*"; else "$@"; fi; }
 
 talos() { talosctl --talosconfig "$TALOSCONFIG_PATH" "$@"; }
+
+# The factory schematic (extension set) a node is installed from. A schematic
+# change at the same Talos version still needs an upgrade.
+node_schematic() {
+    talos -n "$1" get extensions -o json 2>/dev/null \
+        | jq -r 'select(.spec.metadata.name=="schematic") | .spec.metadata.version' | head -1
+}
+
+# True once the node runs the target version and schematic and reports Ready.
+# Only meaningful mid-upgrade: nodes already on both are skipped before we get here.
+node_on_target() {
+    local name="$1" ip="$2" os ready
+    os=$(kubectl get node "$name" -o jsonpath='{.status.nodeInfo.osImage}' 2>/dev/null) || return 1
+    [[ "$os" == *"$TARGET_VERSION"* ]] || return 1
+    ready=$(kubectl get node "$name" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null) || return 1
+    [[ "$ready" == "True" ]] || return 1
+    [[ "$(node_schematic "$ip")" == "$TARGET_SCHEMATIC" ]]
+}
+
+# `talosctl upgrade` tracks progress over an event stream that can go quiet after
+# the node reboots ("no events received in 5m, reconnecting") and then never
+# returns, even though the node is already up. Run it in the background and
+# watch the node itself:
+#   - on target and Ready for 3 consecutive checks: stop the stuck watcher, success
+#   - UPGRADE_TIMEOUT elapsed: success only if the node is on target, else failure
+run_upgrade() {
+    local name="$1" ip="$2" pid ok=0 deadline=$((SECONDS + UPGRADE_TIMEOUT)) rc=0
+
+    if (( DRY_RUN )); then
+        run talos upgrade -n "$ip" --image "$IMAGE" --drain-timeout "$DRAIN_TIMEOUT"
+        return 0
+    fi
+
+    talos upgrade -n "$ip" --image "$IMAGE" --drain-timeout "$DRAIN_TIMEOUT" &
+    pid=$!
+
+    while kill -0 "$pid" 2>/dev/null; do
+        if node_on_target "$name" "$ip"; then ok=$((ok + 1)); else ok=0; fi
+
+        if (( ok >= 3 )); then
+            warn "$name is up on $TARGET_VERSION but talosctl is still watching; stopping the watcher"
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            return 0
+        fi
+        if (( SECONDS >= deadline )); then
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            if node_on_target "$name" "$ip"; then
+                warn "upgrade of $name hit the ${UPGRADE_TIMEOUT}s cap, but the node is on target; continuing"
+                return 0
+            fi
+            warn "upgrade of $name did not finish within ${UPGRADE_TIMEOUT}s and the node is not on target"
+            return 1
+        fi
+        sleep 10
+    done
+
+    wait "$pid" || rc=$?
+    return "$rc"
+}
 
 # ---------------------------------------------------------------------------
 # Wait until the API server is serving and every node is Ready again.
@@ -269,7 +338,7 @@ upgrade_node() {
     fi
 
     info "upgrading to $TARGET_VERSION (drain timeout $DRAIN_TIMEOUT)"
-    run talos upgrade -n "$ip" --image "$IMAGE" --drain-timeout "$DRAIN_TIMEOUT" || rc=$?
+    run_upgrade "$name" "$ip" || rc=$?
 
     if [[ -n "$watcher" ]]; then
         kill "$watcher" 2>/dev/null || true
@@ -325,8 +394,8 @@ for want_role in cp worker; do
     while IFS=$'\t' read -r name ip role version; do
         [[ "$role" == "$want_role" ]] || continue
         [[ -n "$NODE_FILTER" && "$name" != *"$NODE_FILTER"* ]] && continue
-        if [[ "$version" == "$TARGET_VERSION" ]]; then
-            info "skip $name -- already on $TARGET_VERSION"
+        if [[ "$version" == "$TARGET_VERSION" && "$(node_schematic "$ip")" == "$TARGET_SCHEMATIC" ]]; then
+            info "skip $name -- already on $TARGET_VERSION with schematic ${TARGET_SCHEMATIC:0:12}"
             continue
         fi
         pending=$((pending + 1))
@@ -336,6 +405,6 @@ done
 
 log "done"
 if (( pending == 0 )); then
-    info "every node was already on $TARGET_VERSION"
+    info "every node was already on $TARGET_VERSION with schematic ${TARGET_SCHEMATIC:0:12}"
 fi
 kubectl get nodes -o wide

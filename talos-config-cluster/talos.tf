@@ -81,6 +81,8 @@ resource "talos_machine_configuration_apply" "worker" {
       ip_address          = "${each.value}/24"
       network_gateway     = var.talos_network_gateway
       extra_longhorn_disk = contains(var.worker_extra_disk_keys, each.key)
+      tailscale_authkey   = var.tailscale_authkey
+      harbor_tailnet_ip   = var.harbor_tailnet_ip
     }),
   ]
 }

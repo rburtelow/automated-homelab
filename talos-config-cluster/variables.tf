@@ -35,3 +35,16 @@ variable "worker_extra_disk_keys" {
   description = "Worker node keys (matching worker_ips) that have an extra non-system virtio disk to provision as a Longhorn disk mounted at /var/lib/longhorn/extra"
 }
 
+
+variable "tailscale_authkey" {
+  type        = string
+  sensitive   = true
+  default     = ""
+  description = "Tailscale auth key (reusable, tagged) for the workers' tailscale system extension. Empty: the extension is left unconfigured. Set it in config.auto.tfvars (git-ignored)."
+}
+
+variable "harbor_tailnet_ip" {
+  type        = string
+  default     = "100.65.54.11"
+  description = "Tailnet IP of the Harbor ingress proxy. Workers resolve harbor.drongo-bangus.ts.net to it via /etc/hosts, because Talos's resolver doesn't use MagicDNS."
+}

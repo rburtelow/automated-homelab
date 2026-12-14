@@ -24,6 +24,14 @@ machine:
     image: ${talos_install_image}:${talos_version}
   network:
     hostname: ${hostname}
+%{ if tailscale_authkey != "" ~}
+    # Talos's resolver doesn't use MagicDNS, so pin Harbor's tailnet name. The tailscale
+    # extension (installed via the factory schematic) carries the traffic.
+    extraHostEntries:
+      - ip: ${harbor_tailnet_ip}
+        aliases:
+          - harbor.drongo-bangus.ts.net
+%{ endif ~}
     interfaces:
       - deviceSelector:
           physical: true
@@ -44,4 +52,13 @@ provisioning:
   grow: true
 filesystem:
   type: xfs
+%{ endif ~}
+%{ if tailscale_authkey != "" ~}
+---
+apiVersion: v1alpha1
+kind: ExtensionServiceConfig
+name: tailscale
+environment:
+  - TS_AUTHKEY=${tailscale_authkey}
+  - TS_HOSTNAME=${hostname}
 %{ endif ~}
