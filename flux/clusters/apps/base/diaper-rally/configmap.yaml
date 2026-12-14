@@ -17,4 +17,11 @@ data:
   FEATURE_PAYMENTS: "false"
   FEATURE_COVER_UPLOAD: "false"
   LOG_LEVEL: info
+  STORAGE_ENDPOINT: "https://rustfs.drongo-bangus.ts.net"
+  STORAGE_REGION: "autos"
+  STORAGE_BUCKET: "rustfs.drongo-bangus.ts.net"
+  STORAGE_ACCESS_KEY_ID: "GtXpBmUjwMHFKCDJYTmQ"
+  STORAGE_SECRET_ACCESS_KEY: "SZfP4YPesUQskuVu4m10jf3V4q7j6YrL5EG2O3nL"
+  STORAGE_FORCE_PATH_STYLE: "false"
+ 
 
