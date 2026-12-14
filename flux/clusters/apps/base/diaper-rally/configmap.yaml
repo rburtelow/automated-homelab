@@ -14,6 +14,7 @@ data:
   FEATURE_SMS: "false"
   FEATURE_PUSH: "false"
   PUSH_TRANSPORT: log
-  FEATURE_PAYMENTS: "false"
-  FEATURE_COVER_UPLOAD: "false"
+  FEATURE_PAYMENTS: "true"
+  FEATURE_COVER_UPLOAD: "true"
   LOG_LEVEL: info
+
