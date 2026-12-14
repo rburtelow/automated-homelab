@@ -7,6 +7,7 @@ data:
   APP_URL: https://diaper-rally.drongo-bangus.ts.net
   # In-cluster Mailpit (nothing leaves the cluster). For real mail: EMAIL_TRANSPORT=resend,
   # add RESEND_API_KEY to secret.yaml and set EMAIL_FROM to a verified sender.
+  #EMAIL_TRANSPORT: smtp
   EMAIL_TRANSPORT: smtp
   SMTP_HOST: mailpit-tailscale.mailpit.svc.cluster.local
   SMTP_PORT: "25"
