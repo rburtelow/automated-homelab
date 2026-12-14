@@ -17,7 +17,7 @@ data:
   PUSH_TRANSPORT: log
   FEATURE_PAYMENTS: "true"
   PAYMENTS_SIMULATE: "true"
-  FEATURE_COVER_UPLOAD: "false"
+  FEATURE_COVER_UPLOAD: "true"
   LOG_LEVEL: info
   STORAGE_ENDPOINT: "https://rustfs.drongo-bangus.ts.net"
   STORAGE_REGION: "autos"
