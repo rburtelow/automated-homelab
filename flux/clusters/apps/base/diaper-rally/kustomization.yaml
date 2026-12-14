@@ -12,6 +12,6 @@ resources:
 # Bump the tag here to release (push the tag to Harbor first).
 images:
   - name: harbor.drongo-bangus.ts.net/diaper-rally/web
-    newTag: latest
+    newTag: 7a5430a
   - name: harbor.drongo-bangus.ts.net/diaper-rally/worker
-    newTag: latest
+    newTag: 7a5430a
