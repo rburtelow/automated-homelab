@@ -17,12 +17,12 @@ data:
   PUSH_TRANSPORT: log
   FEATURE_PAYMENTS: "true"
   PAYMENTS_SIMULATE: "true"
+  LOG_LEVEL: "info"
   FEATURE_COVER_UPLOAD: "true"
-  LOG_LEVEL: info
   STORAGE_ENDPOINT: "https://rustfs.drongo-bangus.ts.net"
-  STORAGE_REGION: "autos"
-  STORAGE_BUCKET: "rustfs.drongo-bangus.ts.net"
-  STORAGE_FORCE_PATH_STYLE: "false"
+  STORAGE_BUCKET: "diaperally-cover-images"
+  STORAGE_FORCE_PATH_STYLE: "true"
+  STORAGE_PUBLIC_URL: "https://rustfs.drongo-bangus.ts.net/diaperally-cover-images"
 
  
 
