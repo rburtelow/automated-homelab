@@ -1,8 +1,8 @@
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: ultrasignup
-  namespace: ultrasignup
+  name: learning-library
+  namespace: learning-library
 spec:
   instances: 1
 
@@ -11,7 +11,7 @@ spec:
 
   bootstrap:
     initdb:
-      database: ultrasignup
-      owner: ultrasignup
+      database: learning-library
+      owner: learning-library
       secret:
-        name: ultrasignup-db-password
+        name: learning-library-db-password
