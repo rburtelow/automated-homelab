@@ -25,6 +25,7 @@ data:
   STORAGE_FORCE_PATH_STYLE: "true"
   STORAGE_PUBLIC_URL: "https://rustfs.drongo-bangus.ts.net/diaperally-cover-images"
   STORAGE_INTERNAL_ENDPOINT: "http://rustfs-svc.rustfs.svc.cluster.local:9000"
+  ADMIN_EMAILS: "rburtelow@gmail.com,host@seed.test,admin@e2e.test"
 
  
 
