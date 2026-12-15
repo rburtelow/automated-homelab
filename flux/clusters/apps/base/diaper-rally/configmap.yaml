@@ -20,9 +20,11 @@ data:
   LOG_LEVEL: "info"
   FEATURE_COVER_UPLOAD: "true"
   STORAGE_ENDPOINT: "https://rustfs.drongo-bangus.ts.net"
+  # Worker/server reach rustfs over the cluster network; browsers keep using STORAGE_ENDPOINT.
   STORAGE_BUCKET: "diaperally-cover-images"
   STORAGE_FORCE_PATH_STYLE: "true"
   STORAGE_PUBLIC_URL: "https://rustfs.drongo-bangus.ts.net/diaperally-cover-images"
+  STORAGE_INTERNAL_ENDPOINT: "http://rustfs-svc.rustfs.svc.cluster.local:9000"
 
  
 
