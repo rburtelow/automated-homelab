@@ -16,4 +16,4 @@ images:
   newTag: 08080ca
 - name: harbor.drongo-bangus.ts.net/diaper-rally/worker
   newName: harbor.drongo-bangus.ts.net/diaper-rally/worker
-  newTag: ffeb440
+  newTag: 84e1571
